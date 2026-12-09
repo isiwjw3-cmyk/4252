@@ -1,0 +1,1011 @@
+-- TR. + ks. Full Delta Script (v6: Sweeping Left/Right Slashes + Bowing Slam + Ground Crack Animation + Reversed Hip Sheath Direction)
+local Players, TS, RS, UIS = game:GetService("Players"), game:GetService("TweenService"), game:GetService("RunService"), game:GetService("UserInputService")
+local LP, Cam = Players.LocalPlayer, workspace.CurrentCamera
+local UIParent = (gethui and gethui()) or (pcall(function() return game.CoreGui end) and game.CoreGui) or LP:WaitForChild("PlayerGui")
+if UIParent:FindFirstChild("TR_GUI") then UIParent.TR_GUI:Destroy() end
+
+local enabled, anim, folder, conn, floorPart, bv = false, false, nil, nil, nil, nil
+local spikes, joints, selectedPlr, flingBusy = {}, {}, nil, false
+local FLING_SPEED = 88899899999998
+local FLING_DURATION = 0.50
+
+-- Sword System State
+local swordEnabled = false
+local swordHeld = false
+local swordBusy = false
+local swordCombo = 0
+local swordModel = nil
+local swordWeld = nil
+local swordTool = nil
+local swordConns = {}
+local swordJoints = {}
+
+local function part(sz, col, mat, tr, sh, anc, colide, parent)
+	local p = Instance.new("Part")
+	p.Size, p.Color, p.Material, p.Transparency, p.Shape = sz, col, mat or Enum.Material.Neon, tr or 0, sh or Enum.PartType.Block
+	p.Anchored, p.CanCollide, p.CanTouch, p.CanQuery, p.Massless, p.Parent = anc or false, colide or false, false, false, not anc, parent or folder
+	return p
+end
+
+local function weld(p0, p1, cf)
+	p1.CFrame = p0.CFrame * cf
+	local w = Instance.new("WeldConstraint")
+	w.Part0, w.Part1, w.Parent = p0, p1, p1
+	return w
+end
+
+local function setJoints(char, save)
+	if not char then return end
+	if save then
+		joints = {}
+		for _, d in ipairs(char:GetDescendants()) do
+			if d:IsA("Motor6D") then joints[d] = d.C0 end
+		end
+	else
+		for j, c0 in pairs(joints) do
+			if j and j.Parent then j.C0 = c0 end
+		end
+	end
+end
+
+local function clearFX()
+	if conn then conn:Disconnect() conn = nil end
+	spikes, joints = {}, {}
+	if bv then bv:Destroy() bv = nil end
+	if floorPart then floorPart:Destroy() floorPart = nil end
+	setJoints(LP.Character, false)
+	if folder then folder:Destroy() folder = nil end
+	Cam.CameraType = Enum.CameraType.Custom
+	local face = LP.Character and LP.Character:FindFirstChild("Head") and LP.Character.Head:FindFirstChild("face")
+	if face then face.Transparency = 0 end
+end
+
+local function makeEye(head, isLeft)
+	local s, hz = isLeft and -1 or 1, head.Size.Z * 0.5
+	local base = CFrame.new(s * 0.155, 0.23, -(hz + 0.045))
+	local function blk(dx, dy, dz, sx, sy, sz, col, mat)
+		weld(head, part(Vector3.new(sx, sy, sz), col, mat, 0, nil, false, false), base * CFrame.new(dx, dy, dz))
+	end
+	local R, B, G, P, W, C, D = Color3.fromRGB(165,22,26), Color3.fromRGB(28,68,245), Color3.fromRGB(60,220,72), Color3.fromRGB(205,75,245), Color3.new(1,1,1), Color3.fromRGB(45,225,230), Color3.fromRGB(10,10,14)
+	for _, b in ipairs({
+		{0,0.115,0.008,0.12,0.045,0.04,D,Enum.Material.SmoothPlastic},
+		{0,-0.115,0.008,0.12,0.045,0.04,D,Enum.Material.SmoothPlastic},
+		{-0.095,0,0.008,0.045,0.19,0.04,D,Enum.Material.SmoothPlastic},
+		{0.095,0,0.008,0.045,0.19,0.04,D,Enum.Material.SmoothPlastic},
+	}) do blk(table.unpack(b)) end
+	for _, x in ipairs({-1, 1}) do
+		for _, o in ipairs({
+			{-0.062,0.065,0.052,0.055},{-0.068,0.025,0.052,0.060},{-0.068,-0.015,0.052,0.060},{-0.062,-0.055,0.052,0.055},
+			{-0.045,-0.088,0.050,0.048},{-0.045,0.092,0.050,0.048},{-0.025,0.102,0.045,0.045},{-0.025,-0.098,0.045,0.045},
+		}) do blk(o[1]*x, o[2], 0, o[3], o[4], 0.045, x == -1 and R or B) end
+	end
+	for _, m in ipairs({
+		{0,0.068,-0.005,0.052,0.062,0.05,G},
+		{0,0,-0.006,0.052,0.075,0.052,P},
+		{0.003,0,-0.010,0.026,0.028,0.058,W},
+		{0,-0.068,-0.005,0.052,0.062,0.05,C},
+	}) do blk(table.unpack(m)) end
+end
+
+local function makeFlame(head, isLeft)
+	local s = isLeft and -1 or 1
+	local anc = part(Vector3.new(0.05,0.05,0.05), Color3.new(), nil, 1)
+	weld(head, anc, CFrame.new(s*0.55, 0.22, -0.35))
+	local f = Instance.new("Fire", anc)
+	f.Size, f.Heat, f.Color, f.SecondaryColor = 2.4, 14, Color3.fromRGB(185,20,30), Color3.fromRGB(45,75,255)
+	for i, sp in ipairs({
+		{CFrame.new(s*0.48,0.22,-0.45)*CFrame.Angles(0,s*math.rad(-20),s*math.rad(-35)), Vector3.new(0.14,0.55,0.14)},
+		{CFrame.new(s*0.58,0.34,-0.35)*CFrame.Angles(0,s*math.rad(-25),s*math.rad(-48)), Vector3.new(0.16,0.72,0.16)},
+		{CFrame.new(s*0.65,0.24,-0.25)*CFrame.Angles(0,s*math.rad(-30),s*math.rad(-62)), Vector3.new(0.15,0.65,0.15)},
+		{CFrame.new(s*0.62,0.12,-0.20)*CFrame.Angles(0,s*math.rad(-30),s*math.rad(-78)), Vector3.new(0.13,0.52,0.13)},
+		{CFrame.new(s*0.50,0.05,-0.32)*CFrame.Angles(0,s*math.rad(-20),s*math.rad(-95)), Vector3.new(0.11,0.42,0.11)},
+	}) do
+		local p1 = part(sp[2], Color3.fromRGB(155,15,22))
+		local p2 = part(sp[2]*Vector3.new(0.55,0.85,1.05), Color3.fromRGB(35,65,255))
+		weld(head, p1, sp[1])
+		weld(head, p2, sp[1]*CFrame.new(0,0,-0.02))
+		table.insert(spikes, {p1=p1, p2=p2, base=sp[2], idx=i})
+	end
+end
+
+local function makeOrb(hrp, side)
+	local shell = part(Vector3.new(2.05,2.05,2.05), Color3.fromRGB(12,12,18), Enum.Material.SmoothPlastic, 0.25, Enum.PartType.Ball, true)
+	local core = part(Vector3.new(1.7,1.7,1.7), Color3.fromRGB(240,20,30), Enum.Material.Neon, 0, Enum.PartType.Ball, true)
+	local cube = part(Vector3.new(1.2,1.2,1.2), Color3.fromRGB(205,65,255), Enum.Material.ForceField, 0, Enum.PartType.Block, true)
+	local coils = {}
+	for st = 1, 2 do
+		local segs = {}
+		for k = 1, 14 do
+			table.insert(segs, {p=part(Vector3.new(0.08,0.08,0.46), Color3.fromRGB(215,75,255), Enum.Material.Neon, 0.05, nil, true), idx=k, total=14})
+		end
+		table.insert(coils, {segs=segs, ph=st*math.pi, dir=st==1 and 1 or -1})
+	end
+	return {side=side, pos=hrp.Position+Vector3.new(side*3.5,1.2,0), shell=shell, core=core, cube=cube, coils=coils}
+end
+
+local function applyPose(char, list, refJoints)
+	local jMap = refJoints or joints
+	for n, cf in pairs(list) do
+		local j = char:FindFirstChild(n, true)
+		if j and j:IsA("Motor6D") and jMap[j] then j.C0 = jMap[j] * cf end
+	end
+end
+
+local function meditate(char, t)
+	local b, p = math.sin(t*3), math.sin(t*4.5)
+	applyPose(char, {
+		RootJoint = CFrame.Angles(math.rad(-14)+b*0.03, b*0.05, 0),
+		Neck = CFrame.Angles(math.rad(14)-b*0.03, 0, 0),
+		Waist = CFrame.Angles(math.rad(-12)+b*0.03, 0, 0),
+		["Right Shoulder"] = CFrame.Angles(math.rad(-58)+b*0.06, math.rad(-25), math.rad(-18)),
+		["Left Shoulder"] = CFrame.Angles(math.rad(-58)+b*0.06, math.rad(25), math.rad(18)),
+		RightShoulder = CFrame.Angles(math.rad(-55)+b*0.06, math.rad(-20), math.rad(-16)),
+		LeftShoulder = CFrame.Angles(math.rad(-55)+b*0.06, math.rad(20), math.rad(16)),
+		["Right Hip"] = CFrame.Angles(math.rad(-74)+p*0.05, math.rad(14), math.rad(-12)),
+		["Left Hip"] = CFrame.Angles(math.rad(-74)-p*0.05, math.rad(-14), math.rad(12)),
+		RightHip = CFrame.Angles(math.rad(-72)+p*0.05, math.rad(12), 0),
+		LeftHip = CFrame.Angles(math.rad(-72)-p*0.05, math.rad(-12), 0),
+	})
+end
+
+local function lockFloatPose(char, pitchAngle)
+	local ep = math.clamp(pitchAngle, -0.55, 0.55) * 0.55
+	applyPose(char, {
+		RootJoint = CFrame.Angles(math.rad(-52)+ep, 0, 0),
+		Neck = CFrame.Angles(math.rad(46)-ep*0.7, 0, 0),
+		Waist = CFrame.Angles(math.rad(-26), 0, 0),
+		["Right Shoulder"] = CFrame.Angles(math.rad(-68), 0, math.rad(-38)),
+		["Left Shoulder"] = CFrame.Angles(math.rad(-68), 0, math.rad(38)),
+		RightShoulder = CFrame.Angles(math.rad(-65), 0, math.rad(-35)),
+		LeftShoulder = CFrame.Angles(math.rad(-65), 0, math.rad(35)),
+		["Right Hip"] = CFrame.Angles(math.rad(-52), 0, math.rad(-6)),
+		["Left Hip"] = CFrame.Angles(math.rad(-52), 0, math.rad(6)),
+		RightHip = CFrame.Angles(math.rad(-48), 0, 0),
+		LeftHip = CFrame.Angles(math.rad(-48), 0, 0),
+	})
+end
+
+-- ==================== CUSTOM SWORD SYSTEM ====================
+local function saveSwordJoints(char)
+	swordJoints = {}
+	if not char then return end
+	for _, d in ipairs(char:GetDescendants()) do
+		if d:IsA("Motor6D") then swordJoints[d] = d.C0 end
+	end
+end
+
+local function restoreSwordJoints(char)
+	if not char then return end
+	for j, c0 in pairs(swordJoints) do
+		if j and j.Parent then j.C0 = c0 end
+	end
+end
+
+local function tweenSwordJoints(char, targetMap, dur, style)
+	if not char then return end
+	local ease = style or Enum.EasingStyle.Quad
+	for name, cf in pairs(targetMap) do
+		local j = char:FindFirstChild(name, true)
+		if j and j:IsA("Motor6D") and swordJoints[j] then
+			TS:Create(j, TweenInfo.new(dur, ease, Enum.EasingDirection.Out), {C0 = swordJoints[j] * cf}):Play()
+		end
+	end
+end
+
+local function buildCustomSword(parentObj)
+	local mdl = Instance.new("Model", parentObj)
+	mdl.Name = "TR_CustomSword"
+
+	local CYAN_GLOW = Color3.fromRGB(115, 248, 255)
+	local BLADE_CORE = Color3.fromRGB(150, 145, 165)
+	local MAGENTA = Color3.fromRGB(185, 45, 185)
+	local TEAL = Color3.fromRGB(14, 150, 145)
+	local ZIG_RED = Color3.fromRGB(190, 45, 55)
+	local ZIG_BLUE = Color3.fromRGB(55, 75, 200)
+
+	local grip = part(Vector3.new(0.14, 1.35, 0.14), CYAN_GLOW, Enum.Material.Neon, 0, nil, false, false, mdl)
+	grip.Name = "Grip"
+
+	local function addPart(sz, col, mat, cf)
+		local p = part(sz, col, mat, 0, nil, false, false, mdl)
+		weld(grip, p, cf)
+		return p
+	end
+
+	for i = 1, 7 do
+		local yOff = -0.55 + (i - 1) * 0.18
+		local side = (i % 2 == 0) and 0.035 or -0.035
+		addPart(Vector3.new(0.05, 0.14, 0.16), TEAL, Enum.Material.SmoothPlastic, CFrame.new(side, yOff, 0) * CFrame.Angles(0, 0, math.rad(side > 0 and -22 or 22)))
+	end
+
+	addPart(Vector3.new(0.76, 0.76, 0.11), CYAN_GLOW, Enum.Material.Neon, CFrame.new(0, 0.96, 0) * CFrame.Angles(0, 0, math.rad(45)))
+	addPart(Vector3.new(0.62, 0.62, 0.14), TEAL, Enum.Material.SmoothPlastic, CFrame.new(0, 0.96, 0) * CFrame.Angles(0, 0, math.rad(45)))
+	for i = 1, 4 do
+		local side = (i % 2 == 0) and 0.03 or -0.03
+		addPart(Vector3.new(0.04, 0.16, 0.16), CYAN_GLOW, Enum.Material.Neon, CFrame.new(side, 0.72 + (i - 1) * 0.15, 0) * CFrame.Angles(0, 0, math.rad(side > 0 and -20 or 20)))
+	end
+
+	addPart(Vector3.new(1.06, 0.22, 0.17), CYAN_GLOW, Enum.Material.Neon, CFrame.new(0, 1.34, 0))
+	addPart(Vector3.new(0.96, 0.14, 0.20), MAGENTA, Enum.Material.Neon, CFrame.new(0, 1.34, 0))
+
+	addPart(Vector3.new(0.24, 3.35, 0.08), CYAN_GLOW, Enum.Material.Neon, CFrame.new(0, 3.08, 0))
+	addPart(Vector3.new(0.14, 3.28, 0.11), BLADE_CORE, Enum.Material.Metal, CFrame.new(0, 3.06, 0))
+
+	addPart(Vector3.new(0.17, 0.17, 0.08), CYAN_GLOW, Enum.Material.Neon, CFrame.new(0, 4.75, 0) * CFrame.Angles(0, 0, math.rad(45)))
+	addPart(Vector3.new(0.10, 0.10, 0.11), BLADE_CORE, Enum.Material.Metal, CFrame.new(0, 4.70, 0) * CFrame.Angles(0, 0, math.rad(45)))
+
+	for i = 1, 18 do
+		local yPos = 1.52 + (i - 1) * 0.175
+		local isEven = (i % 2 == 0)
+		local xOff = isEven and 0.032 or -0.032
+		local col = isEven and ZIG_BLUE or ZIG_RED
+		addPart(Vector3.new(0.045, 0.15, 0.13), col, Enum.Material.Neon, CFrame.new(xOff, yPos, 0) * CFrame.Angles(0, 0, math.rad(isEven and -26 or 26)))
+	end
+
+	local a0 = Instance.new("Attachment", grip)
+	a0.Position = Vector3.new(0, 1.45, 0)
+	local a1 = Instance.new("Attachment", grip)
+	a1.Position = Vector3.new(0, 4.75, 0)
+	local tr = Instance.new("Trail", grip)
+	tr.Name = "SlashTrail"
+	tr.Attachment0, tr.Attachment1 = a0, a1
+	tr.Color = ColorSequence.new(CYAN_GLOW, MAGENTA)
+	tr.Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.05), NumberSequenceKeypoint.new(1, 1)})
+	tr.Lifetime = 0.28
+	tr.Enabled = false
+
+	return mdl, grip, tr
+end
+
+-- สร้างเอฟเฟกต์เสี้ยวแสงโค้งเหวี่ยงดาบ (แบบรูปที่ 1) ซ้าย / ขวา
+local function spawnSweepArc(hrp, dirSign)
+	if not hrp or not hrp.Parent then return end
+	local arcFolder = Instance.new("Folder", workspace)
+	arcFolder.Name = "TR_SweepArc"
+
+	local centerCF = hrp.CFrame * CFrame.new(0, 0.65, -1.65)
+	local segCount = 12
+	local radius = 3.6
+	local partsList = {}
+
+	for i = 1, segCount do
+		local t0 = (i - 1) / segCount
+		local t1 = i / segCount
+		-- โค้งกวาดจากด้านข้าง/บน ผ่านหน้าไปอีกฝั่งตามทิศ dirSign (-1 = ซ้าย, 1 = ขวา)
+		local ang0 = math.rad((-75 + t0 * 150) * dirSign)
+		local ang1 = math.rad((-75 + t1 * 150) * dirSign)
+		local lift0 = math.cos(t0 * math.pi) * 1.15
+		local lift1 = math.cos(t1 * math.pi) * 1.15
+
+		local p0 = (centerCF * CFrame.new(math.sin(ang0) * radius, lift0, -math.cos(ang0) * radius * 0.65)).Position
+		local p1 = (centerCF * CFrame.new(math.sin(ang1) * radius, lift1, -math.cos(ang1) * radius * 0.65)).Position
+
+		local mid = (p0 + p1) * 0.5
+		local len = math.max(0.15, (p1 - p0).Magnitude * 1.12)
+		local thick = math.sin(t0 * math.pi) * 0.34 + 0.08
+
+		local seg = Instance.new("Part", arcFolder)
+		seg.Size = Vector3.new(thick, 0.09, len)
+		seg.Color = (i % 2 == 0) and Color3.fromRGB(115, 248, 255) or Color3.fromRGB(220, 90, 255)
+		seg.Material = Enum.Material.Neon
+		seg.Anchored = true
+		seg.CanCollide = false
+		seg.CanTouch = false
+		seg.CanQuery = false
+		seg.CFrame = CFrame.lookAt(mid, p1)
+		table.insert(partsList, seg)
+	end
+
+	task.spawn(function()
+		task.wait(0.11)
+		for _, seg in ipairs(partsList) do
+			if seg and seg.Parent then
+				TS:Create(seg, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+					Transparency = 1,
+					Size = Vector3.new(0.02, 0.02, seg.Size.Z * 1.15)
+				}):Play()
+			end
+		end
+		task.wait(0.20)
+		if arcFolder and arcFolder.Parent then arcFolder:Destroy() end
+	end)
+end
+
+-- สร้างอนิเมชั่นพื้นแตก (Ground Crack + เศษหินกระเด็น + แรงสั่นสะเทือน) เมื่อฟันลงใส่พื้น
+local function spawnGroundCrackAnim(hrp)
+	if not hrp or not hrp.Parent then return end
+	local impactPos = hrp.Position + hrp.CFrame.LookVector * 3.8
+	local rayOrigin = impactPos + Vector3.new(0, 3.5, 0)
+	local rayParams = RaycastParams.new()
+	rayParams.FilterType = Enum.RaycastFilterType.Exclude
+	rayParams.FilterDescendantsInstances = {LP.Character, swordModel}
+	local hit = workspace:Raycast(rayOrigin, Vector3.new(0, -14, 0), rayParams)
+	local groundY = hit and hit.Position.Y or (hrp.Position.Y - 3.0)
+	local groundCol = (hit and hit.Instance and hit.Instance:IsA("BasePart")) and hit.Instance.Color or Color3.fromRGB(85, 88, 98)
+	local groundMat = (hit and hit.Instance and hit.Instance:IsA("BasePart")) and hit.Instance.Material or Enum.Material.Slate
+
+	local crackFolder = Instance.new("Folder", workspace)
+	crackFolder.Name = "TR_GroundCrack"
+	local center = Vector3.new(impactPos.X, groundY, impactPos.Z)
+
+	-- คลื่นแรงกระแทกวงแหวนบนพื้น
+	local shockRing = Instance.new("Part", crackFolder)
+	shockRing.Shape = Enum.PartType.Cylinder
+	shockRing.Material = Enum.Material.Neon
+	shockRing.Color = Color3.fromRGB(115, 248, 255)
+	shockRing.Anchored = true
+	shockRing.CanCollide = false
+	shockRing.CanTouch = false
+	shockRing.CanQuery = false
+	shockRing.Size = Vector3.new(0.14, 0.8, 0.8)
+	shockRing.CFrame = CFrame.new(center + Vector3.new(0, 0.08, 0)) * CFrame.Angles(0, 0, math.rad(90))
+	TS:Create(shockRing, TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = Vector3.new(0.06, 9.5, 9.5),
+		Transparency = 1
+	}):Play()
+
+	-- รอยแยกพื้นแตกเป็นแฉกๆ + แท่งหินยกตัวและเศษหินกระเด็น
+	local crackParts = {}
+	local branches = 7
+	for b = 1, branches do
+		local baseAng = (b / branches) * math.pi * 2 + math.rad(math.random(-12, 12))
+		local dir = Vector3.new(math.cos(baseAng), 0, math.sin(baseAng))
+		local side = Vector3.new(-dir.Z, 0, dir.X)
+
+		-- รอยแตกเรืองแสงตามแฉกพื้น
+		for segIdx = 1, 3 do
+			local dist = segIdx * 1.45
+			local jitter = math.sin(segIdx * 2.1 + b) * 0.25
+			local pPos = center + dir * dist + side * jitter + Vector3.new(0, 0.05, 0)
+
+			local crack = Instance.new("Part", crackFolder)
+			crack.Size = Vector3.new(0.24, 0.12, 1.55)
+			crack.Color = Color3.fromRGB(115, 248, 255)
+			crack.Material = Enum.Material.Neon
+			crack.Anchored = true
+			crack.CanCollide = false
+			crack.CanTouch = false
+			crack.CanQuery = false
+			crack.CFrame = CFrame.lookAt(pPos, pPos + dir) * CFrame.Angles(0, math.rad(jitter * 35), 0)
+			table.insert(crackParts, crack)
+		end
+
+		-- แท่งพื้นหินที่ปริแตกยกตัวขึ้นเล็กน้อย
+		local slabPos = center + dir * 2.3 + Vector3.new(0, -0.35, 0)
+		local slab = Instance.new("Part", crackFolder)
+		slab.Size = Vector3.new(1.35, 0.75, 1.25)
+		slab.Color = groundCol
+		slab.Material = groundMat
+		slab.Anchored = true
+		slab.CanCollide = false
+		slab.CanTouch = false
+		slab.CanQuery = false
+		slab.CFrame = CFrame.new(slabPos) * CFrame.Angles(math.rad(math.random(-18, 18)), baseAng, math.rad(math.random(-18, 18)))
+		TS:Create(slab, TweenInfo.new(0.14, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+			Position = slabPos + Vector3.new(0, 0.55, 0)
+		}):Play()
+		table.insert(crackParts, slab)
+
+		-- เศษหินกระเด็นลอยขึ้นแล้วร่วงลงพื้น
+		local debris = Instance.new("Part", crackFolder)
+		debris.Size = Vector3.new(math.random(35, 70)/100, math.random(28, 55)/100, math.random(35, 70)/100)
+		debris.Color = groundCol
+		debris.Material = groundMat
+		debris.Anchored = false
+		debris.CanCollide = false
+		debris.CanTouch = false
+		debris.CanQuery = false
+		debris.CFrame = CFrame.new(center + dir * 1.2 + Vector3.new(0, 0.4, 0))
+		debris.AssemblyLinearVelocity = dir * math.random(10, 18) + Vector3.new(0, math.random(16, 26), 0)
+		debris.AssemblyAngularVelocity = Vector3.new(math.random(-14, 14), math.random(-14, 14), math.random(-14, 14))
+		table.insert(crackParts, debris)
+	end
+
+	-- สั่นกล้องเบาๆ ตอนฟันกระแทกพื้น
+	task.spawn(function()
+		for i = 1, 5 do
+			if Cam and Cam.CameraType == Enum.CameraType.Custom then
+				local mag = (6 - i) * 0.08
+				Cam.CFrame = Cam.CFrame * CFrame.new(math.random(-10,10)*0.1*mag, math.random(-10,10)*0.1*mag, 0)
+			end
+			task.wait(0.035)
+		end
+	end)
+
+	task.delay(0.75, function()
+		for _, p in ipairs(crackParts) do
+			if p and p.Parent then
+				p.Anchored = true
+				TS:Create(p, TweenInfo.new(0.32, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+					Transparency = 1,
+					Position = p.Position - Vector3.new(0, 0.5, 0)
+				}):Play()
+			end
+		end
+		task.wait(0.35)
+		if crackFolder and crackFolder.Parent then crackFolder:Destroy() end
+	end)
+end
+
+-- เหน็บดาบที่เอว: หันไปอีกทางจากรูปที่เขียนว่า 1 (ชี้เฉียงไปด้านหน้า/อีกฝั่งแทนการชี้ไปทางด้านหลังตามเลข 1)
+local function attachSwordToHip()
+	local char = LP.Character
+	if not char or not swordModel then return end
+	local grip = swordModel:FindFirstChild("Grip")
+	if not grip then return end
+	if swordWeld then swordWeld:Destroy() swordWeld = nil end
+
+	local waistPart = char:FindFirstChild("LowerTorso") or char:FindFirstChild("Torso") or char:FindFirstChild("HumanoidRootPart")
+	if waistPart then
+		local hipOffset = CFrame.new(-1.05, -0.35, -0.15) * CFrame.Angles(math.rad(-68), math.rad(168), math.rad(12))
+		swordWeld = weld(waistPart, grip, hipOffset)
+	end
+end
+
+local function attachSwordToHand()
+	local char = LP.Character
+	if not char or not swordModel then return end
+	local grip = swordModel:FindFirstChild("Grip")
+	if not grip then return end
+	if swordWeld then swordWeld:Destroy() swordWeld = nil end
+
+	local handPart = char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm") or char:FindFirstChild("HumanoidRootPart")
+	if handPart then
+		local handOffset = CFrame.new(0, -0.95, -0.25) * CFrame.Angles(math.rad(-90), 0, 0)
+		swordWeld = weld(handPart, grip, handOffset)
+	end
+end
+
+local function playDrawSwordAnim()
+	local char = LP.Character
+	if not char then return end
+	swordBusy = true
+	saveSwordJoints(char)
+
+	tweenSwordJoints(char, {
+		["Right Shoulder"] = CFrame.Angles(math.rad(42), math.rad(-48), math.rad(-35)),
+		RightShoulder = CFrame.Angles(math.rad(42), math.rad(-48), math.rad(-35)),
+		Waist = CFrame.Angles(0, math.rad(18), 0),
+		RootJoint = CFrame.Angles(0, math.rad(15), 0),
+	}, 0.15)
+	task.wait(0.15)
+
+	if not swordHeld or not swordEnabled then swordBusy = false return end
+	attachSwordToHand()
+
+	local tr = swordModel and swordModel:FindFirstChild("Grip") and swordModel.Grip:FindFirstChild("SlashTrail")
+	if tr then tr.Enabled = true end
+	tweenSwordJoints(char, {
+		["Right Shoulder"] = CFrame.Angles(math.rad(115), math.rad(22), math.rad(32)),
+		RightShoulder = CFrame.Angles(math.rad(115), math.rad(22), math.rad(32)),
+		Waist = CFrame.Angles(0, math.rad(-14), 0),
+		RootJoint = CFrame.Angles(0, math.rad(-12), 0),
+	}, 0.18)
+	task.wait(0.20)
+	if tr then tr.Enabled = false end
+
+	if swordHeld and swordEnabled then
+		tweenSwordJoints(char, {
+			["Right Shoulder"] = CFrame.Angles(math.rad(55), math.rad(12), math.rad(16)),
+			RightShoulder = CFrame.Angles(math.rad(55), math.rad(12), math.rad(16)),
+			Waist = CFrame.Angles(0, math.rad(-8), 0),
+			RootJoint = CFrame.Angles(0, 0, 0),
+		}, 0.14)
+		task.wait(0.14)
+	end
+	swordBusy = false
+end
+
+local function performSlashCombo()
+	if not swordEnabled or not swordHeld or swordBusy then return end
+	local char = LP.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	if not char or not hrp then return end
+	swordBusy = true
+	swordCombo = (swordCombo % 3) + 1
+
+	local tr = swordModel and swordModel:FindFirstChild("Grip") and swordModel.Grip:FindFirstChild("SlashTrail")
+	if tr then tr.Enabled = true end
+
+	if swordCombo == 1 then
+		-- 1) ฟันซ้าย: เหวียงดาบกวาดเป็นโค้งไปทางซ้าย (แบบรูปที่ 1)
+		tweenSwordJoints(char, {
+			["Right Shoulder"] = CFrame.Angles(math.rad(92), math.rad(48), math.rad(68)),
+			RightShoulder = CFrame.Angles(math.rad(92), math.rad(48), math.rad(68)),
+			Waist = CFrame.Angles(0, math.rad(-32), 0),
+			RootJoint = CFrame.Angles(0, math.rad(-16), 0),
+		}, 0.07)
+		task.wait(0.07)
+		spawnSweepArc(hrp, -1)
+		tweenSwordJoints(char, {
+			["Right Shoulder"] = CFrame.Angles(math.rad(78), math.rad(-58), math.rad(-75)),
+			RightShoulder = CFrame.Angles(math.rad(78), math.rad(-58), math.rad(-75)),
+			Waist = CFrame.Angles(0, math.rad(38), 0),
+			RootJoint = CFrame.Angles(0, math.rad(20), 0),
+		}, 0.14, Enum.EasingStyle.Sine)
+		task.wait(0.16)
+
+	elseif swordCombo == 2 then
+		-- 2) ฟันขวา: เหวียงดาบกวาดเป็นโค้งไปทางขวา (แบบรูปที่ 1)
+		tweenSwordJoints(char, {
+			["Right Shoulder"] = CFrame.Angles(math.rad(78), math.rad(-55), math.rad(-70)),
+			RightShoulder = CFrame.Angles(math.rad(78), math.rad(-55), math.rad(-70)),
+			Waist = CFrame.Angles(0, math.rad(36), 0),
+			RootJoint = CFrame.Angles(0, math.rad(18), 0),
+		}, 0.07)
+		task.wait(0.07)
+		spawnSweepArc(hrp, 1)
+		tweenSwordJoints(char, {
+			["Right Shoulder"] = CFrame.Angles(math.rad(90), math.rad(52), math.rad(76)),
+			RightShoulder = CFrame.Angles(math.rad(90), math.rad(52), math.rad(76)),
+			Waist = CFrame.Angles(0, math.rad(-38), 0),
+			RootJoint = CFrame.Angles(0, math.rad(-20), 0),
+		}, 0.14, Enum.EasingStyle.Sine)
+		task.wait(0.16)
+
+	else
+		-- 3) ฟันลง: ตัวละครจะโค้ง ⤵️ แล้วเหวียงดาบลงมาใส่พื้น ⬇️ + อนิเมชั่นพื้นแตก
+		tweenSwordJoints(char, {
+			["Right Shoulder"] = CFrame.Angles(math.rad(168), math.rad(6), math.rad(10)),
+			RightShoulder = CFrame.Angles(math.rad(168), math.rad(6), math.rad(10)),
+			Waist = CFrame.Angles(math.rad(-22), 0, 0),
+			RootJoint = CFrame.Angles(math.rad(-24), 0, 0),
+		}, 0.10)
+		task.wait(0.10)
+		tweenSwordJoints(char, {
+			["Right Shoulder"] = CFrame.Angles(math.rad(14), math.rad(-6), math.rad(-10)),
+			RightShoulder = CFrame.Angles(math.rad(14), math.rad(-6), math.rad(-10)),
+			Waist = CFrame.Angles(math.rad(46), 0, 0),
+			RootJoint = CFrame.Angles(math.rad(48), 0, 0),
+			Neck = CFrame.Angles(math.rad(-28), 0, 0),
+		}, 0.13, Enum.EasingStyle.Exponential)
+		task.wait(0.12)
+		spawnGroundCrackAnim(hrp)
+		task.wait(0.14)
+	end
+
+	if tr then tr.Enabled = false end
+
+	if swordHeld and swordEnabled then
+		tweenSwordJoints(char, {
+			["Right Shoulder"] = CFrame.Angles(math.rad(55), math.rad(12), math.rad(16)),
+			RightShoulder = CFrame.Angles(math.rad(55), math.rad(12), math.rad(16)),
+			Waist = CFrame.Angles(0, math.rad(-8), 0),
+			RootJoint = CFrame.Angles(0, 0, 0),
+			Neck = CFrame.Angles(0, 0, 0),
+		}, 0.15)
+		task.wait(0.15)
+	end
+	swordBusy = false
+end
+
+local function clearSword()
+	for _, c in ipairs(swordConns) do
+		if c then c:Disconnect() end
+	end
+	swordConns = {}
+	swordHeld = false
+	swordBusy = false
+	swordCombo = 0
+	if swordWeld then swordWeld:Destroy() swordWeld = nil end
+	if swordModel then swordModel:Destroy() swordModel = nil end
+	if swordTool then swordTool:Destroy() swordTool = nil end
+	restoreSwordJoints(LP.Character)
+	swordJoints = {}
+end
+
+local function spawnSwordForPlayer()
+	clearSword()
+	local char = LP.Character
+	local bp = LP:FindFirstChild("Backpack")
+	if not char or not bp then return end
+
+	swordModel = buildCustomSword(char)
+	attachSwordToHip()
+
+	local tool = Instance.new("Tool")
+	tool.Name = "ดาบเรืองแสง TR."
+	tool.RequiresHandle = false
+	tool.CanBeDropped = false
+	tool.Parent = bp
+	swordTool = tool
+
+	table.insert(swordConns, tool.Equipped:Connect(function()
+		if not swordEnabled then return end
+		swordHeld = true
+		swordCombo = 0
+		task.spawn(playDrawSwordAnim)
+	end))
+
+	table.insert(swordConns, tool.Unequipped:Connect(function()
+		swordHeld = false
+		swordBusy = false
+		swordCombo = 0
+		if swordEnabled then
+			attachSwordToHip()
+			restoreSwordJoints(LP.Character)
+		end
+	end))
+
+	table.insert(swordConns, tool.Activated:Connect(function()
+		task.spawn(performSlashCombo)
+	end))
+
+	table.insert(swordConns, UIS.TouchTapInWorld:Connect(function(_, processedByUI)
+		if not processedByUI and swordEnabled and swordHeld then
+			task.spawn(performSlashCombo)
+		end
+	end))
+end
+
+-- ==================== GUI ====================
+local sg = Instance.new("ScreenGui", UIParent)
+sg.Name, sg.ResetOnSpawn = "TR_GUI", false
+
+local function round(o, r) Instance.new("UICorner", o).CornerRadius = UDim.new(0, r or 8) end
+local function drag(h, t)
+	local d, sIn, sPos
+	h.InputBegan:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+			d, sIn, sPos = true, i.Position, t.Position
+			i.Changed:Connect(function() if i.UserInputState == Enum.UserInputState.End then d = false end end)
+		end
+	end)
+	UIS.InputChanged:Connect(function(i)
+		if d and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+			local delta = i.Position - sIn
+			t.Position = UDim2.new(sPos.X.Scale, sPos.X.Offset + delta.X, sPos.Y.Scale, sPos.Y.Offset + delta.Y)
+		end
+	end)
+end
+
+local function makeWin(btnText, yScale, winTitle, accent, xScale, size)
+	local b = Instance.new("TextButton", sg)
+	b.Size, b.Position, b.BackgroundColor3, b.Text, b.TextColor3, b.Font, b.TextSize = UDim2.fromOffset(52,52), UDim2.fromScale(0.05,yScale), Color3.fromRGB(15,15,22), btnText, accent, Enum.Font.GothamBlack, 19
+	round(b, 999)
+	Instance.new("UIStroke", b).Color = accent
+
+	local f = Instance.new("Frame", sg)
+	f.Size, f.Position, f.BackgroundColor3, f.Visible = size, UDim2.fromScale(xScale,0.38), Color3.fromRGB(14,14,20), false
+	round(f, 12)
+	Instance.new("UIStroke", f).Color = accent
+
+	local tl = Instance.new("TextLabel", f)
+	tl.Size, tl.Position, tl.BackgroundTransparency, tl.Text, tl.TextColor3, tl.Font, tl.TextSize, tl.TextXAlignment = UDim2.new(1,-35,0,34), UDim2.fromOffset(12,0), 1, winTitle, accent, Enum.Font.GothamBold, 14, Enum.TextXAlignment.Left
+
+	local x = Instance.new("TextButton", f)
+	x.Size, x.Position, x.BackgroundTransparency, x.Text, x.TextColor3, x.Font, x.TextSize = UDim2.fromOffset(30,30), UDim2.new(1,-32,0,2), 1, "✕", Color3.fromRGB(255,80,80), Enum.Font.GothamBold, 15
+	drag(b, b)
+	drag(tl, f)
+	b.MouseButton1Click:Connect(function() f.Visible = not f.Visible end)
+	x.MouseButton1Click:Connect(function() f.Visible = false end)
+	return f
+end
+
+local trFrame = makeWin("TR.", 0.25, "TR. | ANIME & SUMMON", Color3.fromRGB(255,45,75), 0.28, UDim2.fromOffset(265,195))
+
+local tabBar = Instance.new("Frame", trFrame)
+tabBar.Size, tabBar.Position, tabBar.BackgroundColor3 = UDim2.new(0.88,0,0,28), UDim2.new(0.06,0,0,38), Color3.fromRGB(22,22,32)
+round(tabBar, 8)
+
+local tabMainBtn = Instance.new("TextButton", tabBar)
+tabMainBtn.Size, tabMainBtn.Position, tabMainBtn.BackgroundColor3 = UDim2.new(0.49,0,1,-4), UDim2.fromOffset(2,2), Color3.fromRGB(165,20,45)
+tabMainBtn.Text, tabMainBtn.TextColor3, tabMainBtn.Font, tabMainBtn.TextSize = "หลัก", Color3.new(1,1,1), Enum.Font.GothamBold, 12
+round(tabMainBtn, 6)
+
+local tabSummonBtn = Instance.new("TextButton", tabBar)
+tabSummonBtn.Size, tabSummonBtn.Position, tabSummonBtn.BackgroundColor3 = UDim2.new(0.49,0,1,-4), UDim2.new(0.51,-2,0,2), Color3.fromRGB(30,30,44)
+tabSummonBtn.Text, tabSummonBtn.TextColor3, tabSummonBtn.Font, tabSummonBtn.TextSize = "เสก", Color3.fromRGB(200,205,220), Enum.Font.GothamBold, 12
+round(tabSummonBtn, 6)
+
+local pageMain = Instance.new("Frame", trFrame)
+pageMain.Size, pageMain.Position, pageMain.BackgroundTransparency, pageMain.Visible = UDim2.new(1,0,1,-70), UDim2.fromOffset(0,70), 1, true
+
+local btn = Instance.new("TextButton", pageMain)
+btn.Size, btn.Position, btn.BackgroundColor3, btn.Text, btn.TextColor3, btn.Font, btn.TextSize = UDim2.new(0.88,0,0,50), UDim2.new(0.06,0,0,6), Color3.fromRGB(28,28,40), "😵 เปิดใช้งาน : ปิด", Color3.fromRGB(220,220,230), Enum.Font.GothamBold, 14
+round(btn, 10)
+
+local status = Instance.new("TextLabel", pageMain)
+status.Size, status.Position, status.BackgroundTransparency, status.Text, status.TextColor3, status.Font, status.TextSize = UDim2.new(0.88,0,0,24), UDim2.new(0.06,0,0,64), 1, "สถานะ: พร้อม", Color3.fromRGB(160,165,185), Enum.Font.Gotham, 12
+
+local pageSummon = Instance.new("Frame", trFrame)
+pageSummon.Size, pageSummon.Position, pageSummon.BackgroundTransparency, pageSummon.Visible = UDim2.new(1,0,1,-70), UDim2.fromOffset(0,70), 1, false
+
+local swordBtn = Instance.new("TextButton", pageSummon)
+swordBtn.Size, swordBtn.Position, swordBtn.BackgroundColor3, swordBtn.Text, swordBtn.TextColor3, swordBtn.Font, swordBtn.TextSize = UDim2.new(0.88,0,0,50), UDim2.new(0.06,0,0,6), Color3.fromRGB(28,28,40), "⚔️ เสกดาบ : ปิด", Color3.fromRGB(220,220,230), Enum.Font.GothamBold, 14
+round(swordBtn, 10)
+
+local swordStatus = Instance.new("TextLabel", pageSummon)
+swordStatus.Size, swordStatus.Position, swordStatus.BackgroundTransparency, swordStatus.Text, swordStatus.TextColor3, swordStatus.Font, swordStatus.TextSize = UDim2.new(0.88,0,0,36), UDim2.new(0.06,0,0,62), 1, "เหน็บเอว • กดถือเพื่อชักดาบ\nแตะหน้าจอ: ฟันซ้าย > ขวา > ลง", Color3.fromRGB(130,225,235), Enum.Font.Gotham, 11
+
+local function switchTRTab(isSummon)
+	pageMain.Visible = not isSummon
+	pageSummon.Visible = isSummon
+	tabMainBtn.BackgroundColor3 = not isSummon and Color3.fromRGB(165,20,45) or Color3.fromRGB(30,30,44)
+	tabMainBtn.TextColor3 = not isSummon and Color3.new(1,1,1) or Color3.fromRGB(200,205,220)
+	tabSummonBtn.BackgroundColor3 = isSummon and Color3.fromRGB(20,145,155) or Color3.fromRGB(30,30,44)
+	tabSummonBtn.TextColor3 = isSummon and Color3.new(1,1,1) or Color3.fromRGB(200,205,220)
+end
+
+tabMainBtn.MouseButton1Click:Connect(function() switchTRTab(false) end)
+tabSummonBtn.MouseButton1Click:Connect(function() switchTRTab(true) end)
+
+swordBtn.MouseButton1Click:Connect(function()
+	swordEnabled = not swordEnabled
+	swordBtn.Text = swordEnabled and "⚔️ เสกดาบ : เปิด" or "⚔️ เสกดาบ : ปิด"
+	swordBtn.BackgroundColor3 = swordEnabled and Color3.fromRGB(20,145,155) or Color3.fromRGB(28,28,40)
+	if swordEnabled then
+		spawnSwordForPlayer()
+		swordStatus.Text = "เสกดาบเหน็บเอวแล้ว! กดถือเพื่อชักดาบ\nแตะหน้าจอ: ฟันซ้าย > ขวา > ลง"
+	else
+		clearSword()
+		swordStatus.Text = "เก็บดาบแล้ว (ปิดใช้งาน)"
+	end
+end)
+
+local ksFrame = makeWin("ks.", 0.37, "ks. | ฟริ้นผู้เล่น", Color3.fromRGB(80,210,255), 0.54, UDim2.fromOffset(275,245))
+local pickBar = Instance.new("Frame", ksFrame)
+pickBar.Size, pickBar.Position, pickBar.BackgroundColor3 = UDim2.new(0.92,0,0,36), UDim2.new(0.04,0,0,38), Color3.fromRGB(24,26,38)
+round(pickBar)
+
+local avatarImg = Instance.new("ImageLabel", pickBar)
+avatarImg.Size, avatarImg.Position, avatarImg.BackgroundColor3 = UDim2.fromOffset(28,28), UDim2.fromOffset(4,4), Color3.fromRGB(15,15,22)
+round(avatarImg, 999)
+
+local chosenLbl = Instance.new("TextLabel", pickBar)
+chosenLbl.Size, chosenLbl.Position, chosenLbl.BackgroundTransparency, chosenLbl.Text, chosenLbl.TextColor3, chosenLbl.Font, chosenLbl.TextSize, chosenLbl.TextXAlignment = UDim2.new(1,-72,1,0), UDim2.fromOffset(38,0), 1, "เลือกผู้เล่นก่อน", Color3.new(1,1,1), Enum.Font.GothamBold, 12, Enum.TextXAlignment.Left
+
+local refreshBtn = Instance.new("TextButton", pickBar)
+refreshBtn.Size, refreshBtn.Position, refreshBtn.BackgroundColor3, refreshBtn.Text, refreshBtn.TextColor3, refreshBtn.Font, refreshBtn.TextSize = UDim2.fromOffset(32,26), UDim2.new(1,-36,0,5), Color3.fromRGB(40,85,130), "↻", Color3.new(1,1,1), Enum.Font.GothamBold, 14
+round(refreshBtn, 6)
+
+local listScroll = Instance.new("ScrollingFrame", ksFrame)
+listScroll.Size, listScroll.Position, listScroll.BackgroundColor3, listScroll.ScrollBarThickness, listScroll.CanvasSize = UDim2.new(0.92,0,0,104), UDim2.new(0.04,0,0,80), Color3.fromRGB(18,20,30), 4, UDim2.fromOffset(0,0)
+round(listScroll)
+local layout = Instance.new("UIListLayout", listScroll)
+layout.Padding, layout.SortOrder = UDim.new(0,4), Enum.SortOrder.Name
+
+local flingBtn = Instance.new("TextButton", ksFrame)
+flingBtn.Size, flingBtn.Position, flingBtn.BackgroundColor3, flingBtn.Text, flingBtn.TextColor3, flingBtn.Font, flingBtn.TextSize = UDim2.new(0.92,0,0,36), UDim2.new(0.04,0,0,190), Color3.fromRGB(25,115,185), "⚡ ฟริ้นผู้เล่น (0.50s)", Color3.new(1,1,1), Enum.Font.GothamBold, 13
+round(flingBtn)
+
+local ksStatus = Instance.new("TextLabel", ksFrame)
+ksStatus.Size, ksStatus.Position, ksStatus.BackgroundTransparency, ksStatus.Text, ksStatus.TextColor3, ksStatus.Font, ksStatus.TextSize = UDim2.new(0.92,0,0,16), UDim2.new(0.04,0,1,-18), 1, "สถานะ: พร้อมฟริ้น", Color3.fromRGB(150,185,220), Enum.Font.Gotham, 11
+
+local function setAvatar(plr, img)
+	task.spawn(function()
+		if not plr then img.Image = "" return end
+		local ok, url = pcall(function()
+			return Players:GetUserThumbnailAsync(plr.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
+		end)
+		if ok and url and img and img.Parent then img.Image = url end
+	end)
+end
+
+local function selectPlayer(plr)
+	selectedPlr = plr
+	chosenLbl.Text = plr and (plr.DisplayName .. " (@" .. plr.Name .. ")") or "เลือกผู้เล่นก่อน"
+	setAvatar(plr, avatarImg)
+	ksStatus.Text = plr and ("เป้าหมาย: " .. plr.Name) or "สถานะ: พร้อมฟริ้น"
+end
+
+local function refreshPlayerList()
+	for _, c in ipairs(listScroll:GetChildren()) do
+		if c:IsA("TextButton") then c:Destroy() end
+	end
+	local count = 0
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LP then
+			count += 1
+			local row = Instance.new("TextButton", listScroll)
+			row.Name, row.Size, row.BackgroundColor3, row.Text = plr.Name, UDim2.new(1,-8,0,34), Color3.fromRGB(28,32,48), ""
+			round(row, 6)
+			local ico = Instance.new("ImageLabel", row)
+			ico.Size, ico.Position, ico.BackgroundColor3 = UDim2.fromOffset(26,26), UDim2.fromOffset(4,4), Color3.fromRGB(14,15,22)
+			round(ico, 999)
+			setAvatar(plr, ico)
+			local nm = Instance.new("TextLabel", row)
+			nm.Size, nm.Position, nm.BackgroundTransparency, nm.Text, nm.TextColor3, nm.Font, nm.TextSize, nm.TextXAlignment = UDim2.new(1,-36,1,0), UDim2.fromOffset(34,0), 1, plr.DisplayName .. " (" .. plr.Name .. ")", Color3.new(1,1,1), Enum.Font.GothamSemibold, 11, Enum.TextXAlignment.Left
+			row.MouseButton1Click:Connect(function() selectPlayer(plr) end)
+		end
+	end
+	listScroll.CanvasSize = UDim2.fromOffset(0, math.max(0, count*38))
+	if selectedPlr and selectedPlr.Parent ~= Players then selectPlayer(nil) end
+end
+
+refreshBtn.MouseButton1Click:Connect(refreshPlayerList)
+Players.PlayerAdded:Connect(refreshPlayerList)
+Players.PlayerRemoving:Connect(function(p)
+	if selectedPlr == p then selectPlayer(nil) end
+	refreshPlayerList()
+end)
+refreshPlayerList()
+
+local function setCharNoClip(char, state)
+	if not char then return end
+	for _, p in ipairs(char:GetDescendants()) do
+		if p:IsA("BasePart") then
+			p.CanCollide = not state
+		end
+	end
+end
+
+local function flingTarget(targetPlr)
+	if flingBusy then return end
+	local tChar = targetPlr and targetPlr.Character
+	local tRoot = tChar and tChar:FindFirstChild("HumanoidRootPart")
+	local char = LP.Character
+	local hrp, hum = char and char:FindFirstChild("HumanoidRootPart"), char and char:FindFirstChildOfClass("Humanoid")
+	if not tRoot or not hrp or not hum then
+		ksStatus.Text = "ไม่พบตัวละครเป้าหมาย"
+		return
+	end
+
+	flingBusy = true
+	ksStatus.Text = "กำลังฟริ้น " .. targetPlr.Name .. "..."
+	local returnCF, oldGrav = hrp.CFrame, workspace.Gravity
+	local fBv, fAv = Instance.new("BodyVelocity", hrp), Instance.new("BodyAngularVelocity", hrp)
+	fBv.MaxForce, fBv.P = Vector3.one*1e18, 1e12
+	fAv.MaxTorque, fAv.AngularVelocity = Vector3.one*1e18, Vector3.one*FLING_SPEED
+	workspace.Gravity, hum.PlatformStand = 0, true
+	setCharNoClip(char, true)
+
+	local elapsed = 0
+	while elapsed < FLING_DURATION do
+		elapsed += RS.Heartbeat:Wait()
+		local r = targetPlr.Character and targetPlr.Character:FindFirstChild("HumanoidRootPart")
+		if r and hrp and hrp.Parent then
+			local offset = Vector3.new(math.sin(elapsed*60)*0.45, math.cos(elapsed*50)*0.35, math.cos(elapsed*60)*0.45)
+			hrp.CFrame = CFrame.new(r.Position + offset) * CFrame.Angles(elapsed*35, elapsed*45, elapsed*25)
+			local pushDir = (r.CFrame.LookVector * 0.7 + Vector3.new(math.sin(elapsed*40)*0.6, 0.85, math.cos(elapsed*40)*0.6)).Unit
+			fBv.Velocity = pushDir * FLING_SPEED
+			fAv.AngularVelocity = Vector3.one * FLING_SPEED
+		end
+	end
+
+	fBv:Destroy()
+	fAv:Destroy()
+	workspace.Gravity = oldGrav
+	setCharNoClip(char, false)
+	if hum and hum.Parent then hum.PlatformStand = false end
+	if hrp and hrp.Parent then
+		hrp.AssemblyLinearVelocity = Vector3.zero
+		hrp.AssemblyAngularVelocity = Vector3.zero
+		hrp.CFrame = returnCF
+		local anchorHold = Instance.new("BodyVelocity", hrp)
+		anchorHold.MaxForce = Vector3.one * 1e12
+		anchorHold.Velocity = Vector3.zero
+		task.delay(0.08, function()
+			if anchorHold and anchorHold.Parent then anchorHold:Destroy() end
+			if hrp and hrp.Parent then
+				hrp.AssemblyLinearVelocity = Vector3.zero
+				hrp.AssemblyAngularVelocity = Vector3.zero
+				hrp.CFrame = returnCF
+			end
+		end)
+	end
+	ksStatus.Text = "ฟริ้นเสร็จแล้ว (กลับจุดเดิม)"
+	flingBusy = false
+end
+
+flingBtn.MouseButton1Click:Connect(function()
+	task.spawn(function() flingTarget(selectedPlr) end)
+end)
+
+-- ==================== ANIMATION SEQUENCE ====================
+local function camTo(pos, look, t)
+	TS:Create(Cam, TweenInfo.new(t, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {CFrame = CFrame.lookAt(pos, look)}):Play()
+	task.wait(t * 0.85)
+end
+
+local function runSeq()
+	local char = LP.Character
+	local head, hrp, hum = char and char:FindFirstChild("Head"), char and char:FindFirstChild("HumanoidRootPart"), char and char:FindFirstChildOfClass("Humanoid")
+	if not head or not hrp or not hum then return end
+	anim = true
+	clearFX()
+	setJoints(char, true)
+	folder = Instance.new("Folder", workspace)
+	folder.Name = "TR_FX_" .. LP.Name
+	if head:FindFirstChild("face") then head.face.Transparency = 1 end
+	Cam.CameraType = Enum.CameraType.Scriptable
+
+	status.Text = "สถานะ: เบิกเนตร 3 มิติ..."
+	camTo((head.CFrame * CFrame.new(0,0.15,-2.6)).Position, head.Position + Vector3.new(0,0.1,0), 0.6)
+	if not enabled then clearFX() anim = false return end
+	makeEye(head, true)
+	makeEye(head, false)
+	task.wait(0.75)
+
+	for _, s in ipairs({{-1,"ซ้าย"},{1,"ขวา"}}) do
+		if not enabled then clearFX() anim = false return end
+		status.Text = "สถานะ: ไฟหางตา" .. s[2] .. "..."
+		camTo((head.CFrame * CFrame.new(s[1]*1.35,0.28,-1.65)).Position, (head.CFrame * CFrame.new(s[1]*0.35,0.2,-0.45)).Position, 0.45)
+		makeFlame(head, s[1] == -1)
+		task.wait(0.85)
+	end
+
+	if not enabled then clearFX() anim = false return end
+	status.Text = "สถานะ: บอล 4 มิติ ซ้าย-ขวา..."
+	camTo((hrp.CFrame * CFrame.new(0,1.5,-10.5)).Position, hrp.Position + Vector3.new(0,0.8,0), 0.65)
+
+	local lOrb, rOrb = makeOrb(hrp, -1), makeOrb(hrp, 1)
+	bv = Instance.new("BodyVelocity", hrp)
+	bv.Name, bv.MaxForce, bv.Velocity = "TR_IdleHover", Vector3.new(0,math.huge,0), Vector3.zero
+	local baseY, floorBaseY, t = nil, nil, 0
+
+	conn = RS.RenderStepped:Connect(function(dt)
+		pcall(function()
+			if not hrp or not hrp.Parent or not hum or not hum.Parent then return end
+			t += dt
+			for _, sp in ipairs(spikes) do
+				local fl = 1 + math.sin(t*16 + sp.idx*1.7)*0.15
+				sp.p1.Size, sp.p2.Size = sp.base*Vector3.new(1,fl,1), sp.base*Vector3.new(0.55,0.85*fl,1.05)
+			end
+			if flingBusy then return end
+
+			local moveMag = hum.MoveDirection.Magnitude
+			if moveMag < 0.05 then
+				if not baseY then baseY, floorBaseY = hrp.Position.Y + 1.8, hrp.Position.Y - 1.55 end
+				if not floorPart or not floorPart.Parent then
+					floorPart = part(Vector3.new(6,0.5,6), Color3.new(), nil, 1, nil, true, true)
+				end
+				local off = math.sin(t*4.5)*0.65
+				floorPart.Position = Vector3.new(hrp.Position.X, floorBaseY + off, hrp.Position.Z)
+				bv.MaxForce, bv.Velocity = Vector3.new(0,math.huge,0), Vector3.new(0, math.clamp((baseY + off - hrp.Position.Y)*10, -18, 18), 0)
+				meditate(char, t)
+			else
+				baseY, floorBaseY = nil, nil
+				if floorPart then floorPart:Destroy() floorPart = nil end
+				local pitch = math.asin(math.clamp(Cam.CFrame.LookVector.Y, -1, 1))
+				bv.MaxForce, bv.Velocity = Vector3.new(0,math.huge,0), Vector3.new(0, math.sin(pitch)*(hum.WalkSpeed*1.15)*moveMag, 0)
+				lockFloatPose(char, pitch)
+			end
+
+			local look = Vector3.new(hrp.CFrame.LookVector.X, 0, hrp.CFrame.LookVector.Z)
+			look = look.Magnitude < 0.001 and Vector3.new(0,0,-1) or look.Unit
+			local right, spd = Vector3.new(-look.Z, 0, look.X), math.max(0, Vector3.new(hrp.AssemblyLinearVelocity.X, 0, hrp.AssemblyLinearVelocity.Z):Dot(look))
+			local trail, bob = 0.75 + math.clamp(spd*0.08, 0, 1.6), math.sin(t*3.5)*0.42
+
+			for _, o in ipairs({lOrb, rOrb}) do
+				o.pos = o.pos:Lerp(hrp.Position + right*(o.side*3.5) - look*trail + Vector3.new(0, 1.2+bob, 0), math.clamp(dt*8.5, 0, 1))
+				local cf = CFrame.new(o.pos)
+				o.shell.CFrame, o.core.CFrame, o.cube.CFrame = cf, cf, cf*CFrame.Angles(t*2.4, t*3.2, t*1.8)
+				for _, st in ipairs(o.coils) do
+					for _, sgItem in ipairs(st.segs) do
+						local function pt(f)
+							local a, y = f*math.pi*2.4 + t*3.2*st.dir + st.ph, math.sin(f*math.pi*2 + t*2.5 + st.ph)*0.78
+							local r = math.sqrt(math.max(0.25, 1.22*1.22 - y*y))
+							return o.pos + Vector3.new(math.cos(a)*r, y, math.sin(a)*r)
+						end
+						local p1, p2 = pt((sgItem.idx-1)/sgItem.total), pt(sgItem.idx/sgItem.total)
+						sgItem.p.Size, sgItem.p.CFrame = Vector3.new(0.085, 0.085, math.max(0.05, (p2-p1).Magnitude*1.15)), CFrame.lookAt((p1+p2)*0.5, p2)
+					end
+				end
+			end
+		end)
+	end)
+
+	task.wait(1.2)
+	Cam.CameraType = Enum.CameraType.Custom
+	status.Text = "สถานะ: เปิดใช้งาน (ปลดล็อคกล้อง)"
+	anim = false
+end
+
+btn.MouseButton1Click:Connect(function()
+	if anim then return end
+	enabled = not enabled
+	btn.Text = enabled and "😵 เปิดใช้งาน : เปิด" or "😵 เปิดใช้งาน : ปิด"
+	btn.BackgroundColor3 = enabled and Color3.fromRGB(165,20,45) or Color3.fromRGB(28,28,40)
+	if enabled then task.spawn(runSeq) else clearFX() status.Text = "สถานะ: ปิดแล้ว" end
+end)
+
+LP.CharacterAdded:Connect(function()
+	enabled, anim, flingBusy = false, false, false
+	btn.Text, btn.BackgroundColor3, status.Text = "😵 เปิดใช้งาน : ปิด", Color3.fromRGB(28,28,40), "สถานะ: พร้อม"
+	clearFX()
+	if swordEnabled then
+		task.wait(0.35)
+		spawnSwordForPlayer()
+	end
+end)
